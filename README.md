@@ -1,10 +1,14 @@
 # 💼 Dev Job Application – Job Portal
 
-A full-stack Job Portal application built using **Java 21, Spring Boot, Spring Security, Spring Data JPA, Hibernate, Thymeleaf, and MySQL**.
+A full-stack Job Portal application built using **Java 21, Spring Boot 4.1.1, Spring Security, Spring Data JPA, Hibernate, Thymeleaf, and MySQL**.
 
 The application provides dedicated experiences for **Job Seekers** and **Recruiters**. Recruiters can create and manage job postings, while job seekers can discover jobs, filter opportunities, submit applications, and save jobs for later.
 
-This project is actively developed to practise real-world Java backend development, MVC architecture, authentication, persistence, entity relationships, and server-side rendering.
+The project also implements **JWT-based authentication for REST APIs**, alongside the existing session-based authentication for the Thymeleaf web application.
+
+This project is actively developed to practise real-world Java backend development, REST API development, authentication, authorization, persistence, entity relationships, and secure application design.
+
+---
 
 ## 🚀 Project Overview
 
@@ -28,14 +32,46 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 - Protected routes and role-specific user experiences.
 - Thymeleaf Spring Security integration.
 
-### 2. Recruiter Profile Management
+### 2. JWT Authentication & REST APIs
+
+- JWT token generation using the JJWT library.
+- REST API login using email and password.
+- REST API registration with input validation.
+- Stateless authentication for REST API endpoints.
+- Custom JWT authentication filter using `OncePerRequestFilter`.
+- Bearer token validation through the Authorization header.
+- Token expiration and signature verification.
+- Role-based authorization using Spring Security authorities.
+- Separate security filter chains for web and REST API requests.
+- DTO-based API request and response handling.
+
+**Authentication architecture:**
+
+- Thymeleaf web application uses session-based authentication.
+- REST APIs use stateless JWT-based authentication.
+- Public authentication endpoints allow users to register and log in without an existing JWT.
+- Protected API endpoints require a valid JWT access token.
+
+### 3. Current Authenticated User API
+
+- Retrieve the currently authenticated user's information.
+- Identify the user through the email stored in the JWT subject.
+- Retrieve the corresponding Job Seeker or Recruiter profile.
+- Return role-specific profile information using DTOs.
+- Avoid exposing JPA entities and sensitive user information in API responses.
+
+**Implemented endpoint:**
+
+`GET /api/users/me`
+
+### 4. Recruiter Profile Management
 
 - Create and persist recruiter profiles.
 - Associate recruiter profiles with registered user accounts.
 - Upload recruiter profile photos.
 - Store uploaded profile images in user-specific directories.
 
-### 3. Recruiter Job Management
+### 5. Recruiter Job Management
 
 - Create and publish job postings.
 - Associate job postings with the logged-in recruiter.
@@ -43,7 +79,7 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 - Persist job information using Spring Data JPA.
 - Capture job title, description, employment type, salary, work mode, company, location, and posted date.
 
-### 4. Recruiter Dashboard
+### 6. Recruiter Dashboard
 
 - Dedicated recruiter dashboard.
 - Display jobs posted by the logged-in recruiter.
@@ -52,7 +88,7 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 - Retrieve aggregated job information using native SQL queries.
 - Use Spring Data JPA interface projections and custom DTOs.
 
-### 5. Job Seeker Profile Management
+### 7. Job Seeker Profile Management
 
 - Create and update a job seeker profile.
 - Associate the profile with the registered user account.
@@ -60,34 +96,34 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 - Upload profile photo and resume files.
 - Store uploaded files in user-specific directories.
 
-### 6. Candidate Dashboard & Job Discovery
+### 8. Candidate Dashboard & Job Discovery
 
 - Dedicated candidate dashboard for job seekers.
 - Search job postings by job title and location.
 - Filter jobs by employment type:
-  - Full-Time
-  - Part-Time
-  - Freelance
+    - Full-Time
+    - Part-Time
+    - Freelance
 - Filter jobs by work mode:
-  - Remote-Only
-  - Office-Only
-  - Partial-Remote
+    - Remote-Only
+    - Office-Only
+    - Partial-Remote
 - Filter jobs by posting date:
-  - Today
-  - Last 7 days
-  - Last 30 days
+    - Today
+    - Last 7 days
+    - Last 30 days
 - View job details using job-specific URLs.
 
-### 7. Job Application Management
+### 9. Job Application Management
 
 - Submit a job application for a selected job.
-- Associate each application with the logged-in job seeker profile and the selected job posting.
+- Associate each application with the logged-in job seeker profile and selected job posting.
 - Record the application date.
 - Retrieve applications by job seeker or job posting.
 - Identify jobs that the current job seeker has already applied for.
 - Enforce a unique database constraint for a user-job application pair.
 
-### 8. Saved Jobs
+### 10. Saved Jobs
 
 - Save job postings for later reference.
 - Associate saved jobs with the logged-in job seeker.
@@ -96,18 +132,122 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 - Identify jobs that have already been saved.
 - Enforce a unique database constraint for a user-job saved record.
 
+---
+
+## 🔐 REST API Documentation
+
+The application provides REST endpoints under `/api/**`.
+
+### Authentication Endpoints
+
+| Method | Endpoint | Description | Authentication |
+|---|---|---|---|
+| POST | `/api/auth/register` | Register a new user | Public |
+| POST | `/api/auth/login` | Authenticate and generate JWT | Public |
+| GET | `/api/users/me` | Retrieve authenticated user and profile | Bearer Token |
+
+### 1. Register User
+
+`POST /api/auth/register`
+
+Example request:
+
+```json
+{
+    "email": "user@example.com",
+    "password": "StrongPassword123",
+    "userTypeId": 2
+}
+```
+
+User type IDs:
+
+| ID | Role |
+|---|---|
+| 1 | Recruiter |
+| 2 | Job Seeker |
+
+A successful registration returns `201 Created`.
+
+Registration and login are separate operations.
+
+### 2. Login
+
+`POST /api/auth/login`
+
+Example request:
+
+```json
+{
+    "email": "user@example.com",
+    "password": "StrongPassword123"
+}
+```
+
+Example response:
+
+```json
+{
+    "accessToken": "your-jwt-access-token",
+    "tokenType": "Bearer",
+    "expiresIn": 900
+}
+```
+
+The access token is valid for 15 minutes.
+
+### 3. Get Current User
+
+`GET /api/users/me`
+
+Add the following header:
+
+```http
+Authorization: Bearer <your-jwt-access-token>
+```
+
+Example response for a Job Seeker:
+
+```json
+{
+    "userId": 19,
+    "email": "jobseeker@example.com",
+    "role": "Job Seeker",
+    "profile": {
+        "firstName": "Ankit",
+        "lastName": "Thakur",
+        "city": "Mumbai",
+        "country": "India",
+        "employmentType": "Full-Time"
+    }
+}
+```
+
+The profile response contains role-specific fields. Recruiters receive recruiter profile information, while Job Seekers receive job seeker profile information.
+
+### Authentication and Authorization
+
+- Missing or invalid JWT: `401 Unauthorized`.
+- Authenticated user without the required role: `403 Forbidden`.
+- Valid authenticated request: `200 OK`, when the requested resource is available.
+
+---
+
 ## 🛠️ Technology Stack
 
 ### Backend
+
 - Java 21
 - Spring Boot 4.1.1
-- Spring Security
+- Spring Security 7.1.1
 - Spring Data JPA
 - Hibernate ORM
+- JJWT 0.13.0
 - JDBC
 - Maven
 
 ### Frontend
+
 - HTML5
 - CSS3
 - JavaScript
@@ -117,20 +257,24 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 - Font Awesome
 
 ### Database
+
 - MySQL
 - Spring Data JPA
 - Hibernate ORM
 
 ### Development Tools
+
 - IntelliJ IDEA
 - Git & GitHub
 - Maven
 - MySQL Workbench
 - Postman
 
+---
+
 ## 🏗️ Application Architecture
 
-The application follows a layered MVC architecture, separating controllers, services, repositories, and entities.
+The application follows a layered MVC architecture, separating controllers, services, repositories, configuration, DTOs, security components, and entities.
 
 ```text
 src/main/java/com/ankit/jobportal/
@@ -144,10 +288,26 @@ src/main/java/com/ankit/jobportal/
 │   ├── RecruiterProfileController
 │   ├── JobSeekerProfileController
 │   ├── JobSeekerApplyController
-│   └── JobSeekerSaveController
+│   ├── JobSeekerSaveController
+│   │
+│   └── api/
+│       ├── AuthController
+│       └── UserApiController
+│
+├── dto/
+│   ├── auth/
+│   │   ├── AuthRequest
+│   │   ├── AuthResponse
+│   │   └── RegisterRequest
+│   │
+│   └── user/
+│       ├── CurrentUserResponse
+│       ├── JobSeekerProfileResponse
+│       └── RecruiterProfileResponse
 │
 ├── entity/
 │   ├── Users
+│   ├── UsersType
 │   ├── RecruiterProfile
 │   ├── JobSeekerProfile
 │   ├── JobPostActivity
@@ -166,8 +326,13 @@ src/main/java/com/ankit/jobportal/
 │   ├── JobSeekerApplyRepository
 │   └── JobSeekerSaveRepository
 │
+├── security/
+│   ├── JwtService
+│   └── JwtAuthenticationFilter
+│
 ├── services/
 │   ├── UsersService
+│   ├── UsersTypeService
 │   ├── RecruiterProfileService
 │   ├── JobSeekerProfileService
 │   ├── JobPostActivityService
@@ -178,27 +343,9 @@ src/main/java/com/ankit/jobportal/
     └── FileUploadUtil
 ```
 
-```text
-src/main/resources/
-│
-├── static/
-│   ├── css/
-│   ├── js/
-│   └── images/
-│
-├── templates/
-│   ├── login.html
-│   ├── dashboard.html
-│   ├── recruiter_profile.html
-│   ├── job-seeker-profile.html
-│   ├── add-jobs.html
-│   ├── job-details.html
-│   └── saved-jobs.html
-│
-└── application.properties
-```
-
 *Note: This is an overview of the main components. Refer to the repository for the complete source structure.*
+
+---
 
 ## ⚙️ Getting Started
 
@@ -212,14 +359,15 @@ Make sure you have installed:
 - Git
 - Maven (or use the included Maven Wrapper)
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/ankitraghav321/Dev-Job-Application.git
+
 cd Dev-Job-Application
 ```
 
-### 2. Create the database
+### 2. Create the Database
 
 Open MySQL Workbench or your MySQL terminal and execute:
 
@@ -227,7 +375,7 @@ Open MySQL Workbench or your MySQL terminal and execute:
 CREATE DATABASE jobportal;
 ```
 
-### 3. Configure database connection
+### 3. Configure Database Connection
 
 Open `src/main/resources/application.properties` and configure the MySQL connection:
 
@@ -242,11 +390,35 @@ spring.jpa.show-sql=true
 spring.jpa.properties.hibernate.format_sql=true
 ```
 
-Set `DB_USERNAME` and `DB_PASSWORD` as environment variables in your IDE or operating system. Set `DB_URL` too when using a database URL other than the default shown above.
+Set the following environment variables in your IDE or operating system:
 
-**Important:** Never commit database credentials or other sensitive configuration to GitHub.
+- `DB_URL` (optional if using the default URL)
+- `DB_USERNAME`
+- `DB_PASSWORD`
 
-### 4. Run the application
+### 4. Configure JWT Secret
+
+The application uses an environment variable for the JWT signing secret.
+
+Add the following properties:
+
+```properties
+jwt.secret=${JWT_SECRET}
+jwt.expiration=900000
+```
+
+Set `JWT_SECRET` as an environment variable.
+
+Use a securely generated Base64-encoded secret with sufficient key strength for HS256 signing.
+
+**Important security practices:**
+
+- Never hardcode the actual JWT secret in source code.
+- Never commit JWT secrets or database credentials to GitHub.
+- Do not share access tokens or signing keys publicly.
+- If a signing secret is exposed, generate a new one.
+
+### 5. Run the Application
 
 Using Maven Wrapper on Windows:
 
@@ -260,7 +432,7 @@ Alternatively, using installed Maven:
 mvn spring-boot:run
 ```
 
-### 5. Access the application
+### 6. Access the Application
 
 Open:
 
@@ -270,18 +442,56 @@ http://localhost:8080
 
 Register an account, log in, and explore the functionality available to the account's assigned role.
 
+---
+
 ## 🔐 Security Implementation
 
-Spring Security handles authentication and authorization.
+The application uses Spring Security with separate authentication strategies for web pages and REST APIs.
 
-The current implementation includes:
+### Web Application Security
 
 - Custom login page and authentication provider.
 - Custom authentication success handler.
+- Session-based authentication.
 - Role/authority-based access control.
 - Protected application routes.
 - Logout handling.
 - Thymeleaf Spring Security integration.
+
+### REST API Security
+
+- Stateless authentication using JWT.
+- JWT creation and signature verification.
+- Custom JWT authentication filter.
+- Bearer token authentication.
+- Token expiration validation.
+- Public registration and login endpoints.
+- Protected REST API endpoints.
+- Role-based authorization using Spring Security authorities.
+- DTO-based API responses to control exposed data.
+
+### Hybrid Security Architecture
+
+```text
+                 Incoming Request
+                        |
+                        v
+                 Spring Security
+                        |
+              +---------+---------+
+              |                   |
+           /api/**             Web URLs
+              |                   |
+              v                   v
+        JWT Security        Session Security
+              |                   |
+       Bearer Token          Form Login
+              |                   |
+              v                   v
+       Stateless API        Thymeleaf Pages
+```
+
+---
 
 ## 🗄️ Database & Data Access
 
@@ -291,9 +501,13 @@ Data access techniques used in the project include:
 
 - Repository methods for retrieving job applications and saved jobs by job seeker or job posting.
 - Entity relationships connecting users, profiles, job postings, applications, and saved jobs.
+- One-to-one relationships between users and their profiles.
 - Unique constraints to prevent duplicate application and saved-job records for the same user-job pair.
 - Native SQL queries and `COUNT()` aggregation for recruiter dashboard statistics.
 - Interface-based projections and DTOs for transferring aggregated dashboard data.
+- Transaction management for operations involving user registration and profile creation.
+
+---
 
 ## 🗺️ Roadmap
 
@@ -304,10 +518,14 @@ Potential future improvements:
 - [ ] Recruiter view of applicant profiles and resumes.
 - [ ] Recruiter update and delete job postings.
 - [ ] Remove jobs from the saved-jobs list.
+- [ ] Update authenticated user profile through REST APIs.
+- [ ] Additional REST APIs for job search, applications, and saved jobs.
 - [ ] Improved validation and centralized exception handling.
-- [ ] REST API development.
 - [ ] Unit and integration testing.
+- [ ] Refresh token implementation.
 - [ ] Email notifications for application updates.
+
+---
 
 ## 🎯 Learning Objectives
 
@@ -315,22 +533,28 @@ Through this project, I am gaining practical experience in:
 
 - Java backend development and Spring Boot.
 - Spring Security authentication and authorization.
+- JWT-based authentication and stateless REST API security.
 - Spring Data JPA and Hibernate.
 - Entity relationships, constraints, and database mapping.
 - Repository, service, and controller layers.
+- REST API development and HTTP status codes.
 - Native SQL queries, JPA projections, and DTOs.
 - MVC architecture and Thymeleaf server-side rendering.
+- Session-based and token-based authentication.
 - File upload and storage.
 - Search and filtering workflows.
 - Job application and saved-job workflows.
 - Maven dependency management.
+- Postman API testing.
 - Debugging and troubleshooting.
+
+---
 
 ## 👨‍💻 Author
 
 **Ankit Raghav**
 
-Java Backend Developer | Spring Boot | Spring Security | Hibernate | MySQL
+Java Backend Developer | Spring Boot | Spring Security | Hibernate | MySQL | REST APIs | JWT
 
 - GitHub: [ankitraghav321](https://github.com/ankitraghav321)
 
