@@ -16,7 +16,11 @@ public class Skills {
 
     private String yearsOfExperience;
 
-    @ManyToOne(cascade = CascadeType.ALL)
+//    @ManyToOne(cascade = CascadeType.ALL)
+//    @JoinColumn(name = "job_seeker_profile")
+//    private JobSeekerProfile jobSeekerProfile;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "job_seeker_profile")
     private JobSeekerProfile jobSeekerProfile;
 

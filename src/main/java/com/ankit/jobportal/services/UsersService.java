@@ -1,14 +1,17 @@
 package com.ankit.jobportal.services;
 
 
+import com.ankit.jobportal.dto.user.*;
 import com.ankit.jobportal.entity.JobSeekerProfile;
 import com.ankit.jobportal.entity.RecruiterProfile;
+import com.ankit.jobportal.entity.Skills;
 import com.ankit.jobportal.entity.Users;
 import com.ankit.jobportal.repository.JobSeekerProfileRepository;
 import com.ankit.jobportal.repository.RecruiterProfileRepository;
 import com.ankit.jobportal.repository.UsersRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -16,13 +19,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import com.ankit.jobportal.dto.user.JobSeekerProfileResponse;
-import com.ankit.jobportal.dto.user.RecruiterProfileResponse;
-import com.ankit.jobportal.dto.user.CurrentUserResponse;
 
 import java.security.Security;
 import java.sql.SQLOutput;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -185,5 +187,168 @@ public class UsersService {
 
         return response;
     }
+
+//    @Transactional
+//    public CurrentUserResponse updateJobSeekerProfile(
+//            JobSeekerProfileUpdateRequest request) {
+//        // Update Job Seeker profile
+//        return null;
+//    }
+
+//    @Transactional
+//    public CurrentUserResponse updateRecruiterProfile(
+//            RecruiterProfileUpdateRequest request) {
+//        // Update Recruiter profile
+//        return null;
+//    }
+
+
+    @Transactional
+    public JobSeekerProfileResponse updateJobSeekerProfile(
+            JobSeekerProfileUpdateRequest request) {
+
+        // 1. Get the currently authenticated user
+        Users user = getCurrentUser();
+
+        if (user == null) {
+            throw new UsernameNotFoundException("User not authenticated");
+        }
+
+        // 2. Verify that the user is a Job Seeker
+        int userTypeId = user.getUserTypeId().getUserTypeId();
+
+        if (userTypeId != 2) {
+            throw new AccessDeniedException(
+                    "Only Job Seekers can update this profile");
+        }
+
+        // 3. Find the Job Seeker profile using the authenticated user's ID
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository.findById(user.getUserId())
+                        .orElseThrow(() ->
+                                new UsernameNotFoundException(
+                                        "Job Seeker profile not found"));
+
+
+
+        // 4. Update editable fields
+        profile.setFirstName(request.getFirstName());
+        profile.setLastName(request.getLastName());
+        profile.setCity(request.getCity());
+        profile.setState(request.getState());
+        profile.setCountry(request.getCountry());
+        profile.setWorkAuthorization(request.getWorkAuthorization());
+        profile.setEmploymentType(request.getEmploymentType());
+
+        // Replace the existing skills with the submitted skills
+        if (profile.getSkills() == null) {
+            profile.setSkills(new ArrayList<>());
+        } else {
+            // Remove existing skills.
+            // orphanRemoval = true will delete their database rows.
+            profile.getSkills().clear();
+        }
+
+        // Add the newly submitted skills
+        if (request.getSkills() != null) {
+
+            for (SkillUpdateRequest skillRequest : request.getSkills()) {
+
+                Skills skill = new Skills();
+
+                skill.setName(skillRequest.getName());
+                skill.setExperienceLevel(skillRequest.getExperienceLevel());
+                skill.setYearsOfExperience(
+                        skillRequest.getYearsOfExperience()
+                );
+
+                // Set the owning side of the relationship
+                skill.setJobSeekerProfil(profile);
+
+                profile.getSkills().add(skill);
+            }
+        }
+
+        // 5. Save the updated profile
+        jobSeekerProfileRepository.save(profile);
+
+        // 6. Return a safe response DTO
+        JobSeekerProfileResponse response = new JobSeekerProfileResponse();
+
+        response.setFirstName(profile.getFirstName());
+        response.setLastName(profile.getLastName());
+        response.setCity(profile.getCity());
+        response.setState(profile.getState());
+        response.setCountry(profile.getCountry());
+        response.setWorkAuthorization(profile.getWorkAuthorization());
+        response.setEmploymentType(profile.getEmploymentType());
+        response.setResume(profile.getResume());
+        response.setProfilePhoto(profile.getProfilePhoto());
+
+        List<SkillResponse> skillResponses = profile.getSkills()
+                .stream()
+                .map(skill -> new SkillResponse(
+                        skill.getName(),
+                        skill.getExperienceLevel(),
+                        skill.getYearsOfExperience()
+                ))
+                .toList();
+
+        response.setSkills(skillResponses);
+
+
+        return response;
+    }
+
+    @Transactional
+    public RecruiterProfileResponse updateRecruiterProfile(
+            RecruiterProfileUpdateRequest request) {
+
+        // Get the authenticated user from the JWT SecurityContext
+        Users user = getCurrentUser();
+
+        if (user == null) {
+            throw new UsernameNotFoundException("User not authenticated");
+        }
+
+        // Verify that the authenticated user is a Recruiter
+        int userTypeId = user.getUserTypeId().getUserTypeId();
+
+        if (userTypeId != 1) {
+            throw new AccessDeniedException(
+                    "Only Recruiters can update this profile");
+        }
+
+        // Find the Recruiter profile using the authenticated user's ID
+        RecruiterProfile profile =
+                recruiterProfileRepository.findById(user.getUserId())
+                        .orElseThrow(() ->
+                                new UsernameNotFoundException(
+                                        "Recruiter profile not found"));
+
+        // Update editable fields
+        profile.setFirstName(request.getFirstName());
+        profile.setLastName(request.getLastName());
+        profile.setCity(request.getCity());
+        profile.setState(request.getState());
+        profile.setCountry(request.getCountry());
+        profile.setCompany(request.getCompany());
+
+        recruiterProfileRepository.save(profile);
+
+        // Return response DTO, not the JPA entity
+        RecruiterProfileResponse response = new RecruiterProfileResponse();
+
+        response.setFirstName(profile.getFirstName());
+        response.setLastName(profile.getLastName());
+        response.setCity(profile.getCity());
+        response.setState(profile.getState());
+        response.setCountry(profile.getCountry());
+        response.setCompany(profile.getCompany());
+        response.setProfilePhoto(profile.getProfilePhoto());
+
+        return response;
+    }
+
 
 }

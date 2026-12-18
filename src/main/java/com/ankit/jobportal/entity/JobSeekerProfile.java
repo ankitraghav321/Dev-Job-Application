@@ -2,6 +2,7 @@ package com.ankit.jobportal.entity;
 
 import jakarta.persistence.*;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Entity
@@ -28,8 +29,15 @@ public class JobSeekerProfile {
     @Column(nullable = true, length = 64)
     private String profilePhoto;
 
-    @OneToMany(targetEntity = Skills.class, cascade = CascadeType.ALL, mappedBy = "jobSeekerProfile")
-    private List<Skills> skills;
+//    @OneToMany(targetEntity = Skills.class, cascade = CascadeType.ALL, mappedBy = "jobSeekerProfile")
+//    private List<Skills> skills;
+
+    @OneToMany(
+            mappedBy = "jobSeekerProfile",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true
+    )
+    private List<Skills> skills = new ArrayList<>();
 
     public JobSeekerProfile() {
     }

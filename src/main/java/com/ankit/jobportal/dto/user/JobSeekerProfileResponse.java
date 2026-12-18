@@ -1,5 +1,7 @@
 package com.ankit.jobportal.dto.user;
 
+import java.util.List;
+
 public class JobSeekerProfileResponse {
 
     private String firstName;
@@ -11,6 +13,16 @@ public class JobSeekerProfileResponse {
     private String employmentType;
     private String resume;
     private String profilePhoto;
+
+    public List<SkillResponse> getSkills() {
+        return skills;
+    }
+
+    public void setSkills(List<SkillResponse> skills) {
+        this.skills = skills;
+    }
+
+    private List<SkillResponse> skills;
 
 
     public String getFirstName() {
