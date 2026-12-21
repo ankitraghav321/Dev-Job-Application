@@ -68,7 +68,10 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 
 - Create and persist recruiter profiles.
 - Associate recruiter profiles with registered user accounts.
-- Upload recruiter profile photos.
+- Update recruiter profile information through the REST API.
+- Support JSON profile updates and multipart profile updates.
+- Upload optional recruiter profile photos through the REST API.
+- Validate uploaded image content and file extensions.
 - Store uploaded profile images in user-specific directories.
 
 ### 5. Recruiter Job Management
@@ -92,8 +95,10 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 
 - Create and update a job seeker profile.
 - Associate the profile with the registered user account.
-- Manage profile information and skills.
-- Upload profile photo and resume files.
+- Update profile information and skills through the REST API.
+- Support JSON profile updates and multipart profile updates.
+- Upload optional resume and profile photo files through the REST API.
+- Validate resume PDF content and supported image content.
 - Store uploaded files in user-specific directories.
 
 ### 8. Candidate Dashboard & Job Discovery
@@ -136,27 +141,50 @@ Dev Job Application connects recruiters and job seekers through a centralized jo
 
 ## 🔐 REST API Documentation
 
-The application provides REST endpoints under `/api/**`.
+All REST endpoints are available under `/api/**`. The REST API uses **stateless JWT authentication**. The existing Thymeleaf web application continues to use session-based authentication.
 
-### Authentication Endpoints
+### API Summary
 
-| Method | Endpoint | Description | Authentication |
+Base URL for local development: `http://localhost:8080`
+
+| Method | Endpoint | Purpose | Authentication |
 |---|---|---|---|
-| POST | `/api/auth/register` | Register a new user | Public |
-| POST | `/api/auth/login` | Authenticate and generate JWT | Public |
-| GET | `/api/users/me` | Retrieve authenticated user and profile | Bearer Token |
+| POST | `/api/auth/register` | Register a Recruiter or Job Seeker | Public |
+| POST | `/api/auth/login` | Authenticate and receive a JWT | Public |
+| GET | `/api/users/me` | Get the authenticated user's details and role-specific profile | Bearer token |
+| PUT | `/api/users/me/job-seeker-profile` | Update the authenticated Job Seeker profile using JSON | Job Seeker |
+| PUT | `/api/users/me/job-seeker-profile` | Update the Job Seeker profile and optionally upload resume/photo | Job Seeker; multipart |
+| PUT | `/api/users/me/recruiter-profile` | Update the authenticated Recruiter profile using JSON | Recruiter |
+| PUT | `/api/users/me/recruiter-profile` | Update the Recruiter profile and optionally upload a profile photo | Recruiter; multipart |
+
+The two `PUT` routes for each profile use the same URL. Spring selects the appropriate handler based on the request `Content-Type`.
+
+### Authentication and Authorization
+
+- Registration and login are public endpoints.
+- For protected endpoints, send the JWT in the `Authorization` header:
+  ```http
+  Authorization: Bearer <your-jwt-access-token>
+  ```
+- A Job Seeker token is required for Job Seeker profile updates.
+- A Recruiter token is required for Recruiter profile updates.
+- The API uses the authorities `Job Seeker` and `Recruiter`.
+- Missing or invalid authentication is expected to result in `401 Unauthorized`.
+- An authenticated user without the required authority is expected to receive `403 Forbidden`.
 
 ### 1. Register User
 
 `POST /api/auth/register`
 
-Example request:
+Registers a new user account. Registration and login are separate operations.
+
+**Request body (`application/json`):**
 
 ```json
 {
-    "email": "user@example.com",
-    "password": "StrongPassword123",
-    "userTypeId": 2
+  "email": "user@example.com",
+  "password": "StrongPassword123",
+  "userTypeId": 2
 }
 ```
 
@@ -167,69 +195,238 @@ User type IDs:
 | 1 | Recruiter |
 | 2 | Job Seeker |
 
-A successful registration returns `201 Created`.
-
-Registration and login are separate operations.
+A successful registration returns `201 Created`. The user can then log in to obtain a JWT.
 
 ### 2. Login
 
 `POST /api/auth/login`
 
-Example request:
+Authenticates an existing user and returns an access token.
+
+**Request body (`application/json`):**
 
 ```json
 {
-    "email": "user@example.com",
-    "password": "StrongPassword123"
+  "email": "user@example.com",
+  "password": "StrongPassword123"
 }
 ```
 
-Example response:
+**Example response:**
 
 ```json
 {
-    "accessToken": "your-jwt-access-token",
-    "tokenType": "Bearer",
-    "expiresIn": 900
+  "accessToken": "your-jwt-access-token",
+  "tokenType": "Bearer",
+  "expiresIn": 900
 }
 ```
 
-The access token is valid for 15 minutes.
+The configured token lifetime is 900 seconds (15 minutes). Use the returned `accessToken` as a Bearer token for protected API calls.
 
 ### 3. Get Current User
 
 `GET /api/users/me`
 
-Add the following header:
+Returns the currently authenticated user's account details and role-specific profile.
+
+**Headers:**
 
 ```http
 Authorization: Bearer <your-jwt-access-token>
 ```
 
-Example response for a Job Seeker:
+**Illustrative Job Seeker response:**
 
 ```json
 {
-    "userId": 19,
-    "email": "jobseeker@example.com",
-    "role": "Job Seeker",
-    "profile": {
-        "firstName": "Ankit",
-        "lastName": "Thakur",
-        "city": "Mumbai",
-        "country": "India",
-        "employmentType": "Full-Time"
-    }
+  "userId": 19,
+  "email": "jobseeker@example.com",
+  "role": "Job Seeker",
+  "profile": {
+    "firstName": "Ankit",
+    "lastName": "Raghav",
+    "city": "Mumbai",
+    "country": "India",
+    "employmentType": "Full-Time"
+  }
 }
 ```
 
-The profile response contains role-specific fields. Recruiters receive recruiter profile information, while Job Seekers receive job seeker profile information.
+The exact profile fields depend on the corresponding profile response DTO. Recruiters receive recruiter profile information; Job Seekers receive Job Seeker profile information.
 
-### Authentication and Authorization
+### 4. Update Job Seeker Profile — JSON
 
-- Missing or invalid JWT: `401 Unauthorized`.
-- Authenticated user without the required role: `403 Forbidden`.
-- Valid authenticated request: `200 OK`, when the requested resource is available.
+`PUT /api/users/me/job-seeker-profile`
+
+Updates the authenticated Job Seeker's profile fields and skills. Use this request when no files need to be uploaded.
+
+**Headers:**
+
+```http
+Authorization: Bearer <job-seeker-jwt>
+Content-Type: application/json
+```
+
+**Request body (`application/json`):**
+
+```json
+{
+  "firstName": "Ankit",
+  "lastName": "Raghav",
+  "city": "Mumbai",
+  "state": "Maharashtra",
+  "country": "India",
+  "workAuthorization": "H1 Visa",
+  "employmentType": "Full-time",
+  "skills": [
+    {
+      "name": "Java",
+      "experienceLevel": "Advanced",
+      "yearsOfExperience": "2"
+    },
+    {
+      "name": "Spring Boot",
+      "experienceLevel": "Intermediate",
+      "yearsOfExperience": "1"
+    }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `firstName`, `lastName` | Job Seeker's name |
+| `city`, `state`, `country` | Location details |
+| `workAuthorization` | Work authorization information |
+| `employmentType` | Preferred employment type |
+| `skills` | List of skills associated with the profile |
+| `skills[].name` | Skill name |
+| `skills[].experienceLevel` | Skill proficiency level |
+| `skills[].yearsOfExperience` | Experience with that skill |
+
+The service assigns the profile fields from the request, so send the complete profile data you want to retain; a missing or `null` field can overwrite the existing value with `null`. The service clears and rebuilds the skills collection from the submitted list. Send the complete intended skill list; if `skills` is omitted or `null`, the existing skills are cleared.
+
+### 5. Update Job Seeker Profile — Multipart (with optional files)
+
+`PUT /api/users/me/job-seeker-profile`
+
+Use `multipart/form-data` when updating profile information and uploading a resume, profile photo, or both.
+
+**Authorization:** Job Seeker Bearer token.
+
+In Postman, select **Body → form-data** and add:
+
+| Key | Type | Required | Value |
+|---|---|---|---|
+| `profile` | Text | Yes | The Job Seeker profile JSON shown below |
+| `resume` | File | No | Resume PDF |
+| `profilePhoto` | File | No | Profile image |
+
+For the `profile` part, set its part content type to `application/json` if your Postman version exposes that option. Do not manually set the overall `Content-Type` header; Postman must generate the multipart boundary.
+
+**`profile` part example:**
+
+```json
+{
+  "firstName": "Ankit",
+  "lastName": "Raghav",
+  "city": "Mumbai",
+  "state": "Maharashtra",
+  "country": "India",
+  "workAuthorization": "H1 Visa",
+  "employmentType": "Full-time",
+  "skills": [
+    {
+      "name": "Java",
+      "experienceLevel": "Advanced",
+      "yearsOfExperience": "2"
+    }
+  ]
+}
+```
+
+Files are optional. You can submit the profile JSON with no files, one file, or both files. Omitting a file leaves the currently stored file reference unchanged.
+
+**Current file handling:**
+
+- Resume uploads are validated as PDF files.
+- Profile photos are validated as supported image files (JPEG/JPG or PNG).
+- The configured maximum size for each upload is 5 MB.
+- Files are stored in user-specific directories.
+- The stored filename is returned in the profile response.
+
+### 6. Update Recruiter Profile — JSON
+
+`PUT /api/users/me/recruiter-profile`
+
+Updates the authenticated Recruiter's profile when no file upload is required.
+
+**Headers:**
+
+```http
+Authorization: Bearer <recruiter-jwt>
+Content-Type: application/json
+```
+
+**Request body (`application/json`):**
+
+```json
+{
+  "firstName": "Ankit",
+  "lastName": "Raghav",
+  "city": "Mumbai",
+  "state": "Maharashtra",
+  "country": "India",
+  "company": "Example Technologies"
+}
+```
+
+### 7. Update Recruiter Profile — Multipart (with optional profile photo)
+
+`PUT /api/users/me/recruiter-profile`
+
+Use `multipart/form-data` to update Recruiter details and optionally upload a profile photo.
+
+**Authorization:** Recruiter Bearer token.
+
+In Postman, select **Body → form-data** and add:
+
+| Key | Type | Required | Value |
+|---|---|---|---|
+| `profile` | Text | Yes | Recruiter profile JSON |
+| `profilePhoto` | File | No | Recruiter profile image |
+
+Set the `profile` part content type to `application/json` if available. Do not manually set the overall multipart `Content-Type` header.
+
+**`profile` part example:**
+
+```json
+{
+  "firstName": "Ankit",
+  "lastName": "Raghav",
+  "city": "Mumbai",
+  "state": "Maharashtra",
+  "country": "India",
+  "company": "Example Technologies"
+}
+```
+
+The profile photo is optional. If omitted, the existing stored photo reference remains unchanged. Uploaded images are validated as JPEG/JPG or PNG, with a maximum size of 5 MB, and are stored in a directory specific to the Recruiter.
+
+### Postman Testing Workflow
+
+1. Call `POST /api/auth/register` to create a test account, using `userTypeId` `1` for Recruiter or `2` for Job Seeker.
+2. Call `POST /api/auth/login` with that account's credentials.
+3. Copy the `accessToken` from the response.
+4. For protected endpoints, select **Authorization → Bearer Token** in Postman and paste the token.
+5. Call `GET /api/users/me` to verify the authenticated account and role.
+6. Use the matching role-specific profile update endpoint. Choose `application/json` when updating profile data only, or `multipart/form-data` when uploading files.
+7. Verify the returned profile data and confirm uploaded files are present in the configured storage directory.
+
+### API Scope
+
+The endpoints listed above are the REST APIs implemented and tested in the current development stage. Job posting, job search, job application, saved-job and file-download REST endpoints are not included in this API list yet. Existing web application functionality for those areas is available through the Thymeleaf application.
 
 ---
 
@@ -303,7 +500,10 @@ src/main/java/com/ankit/jobportal/
 │   └── user/
 │       ├── CurrentUserResponse
 │       ├── JobSeekerProfileResponse
-│       └── RecruiterProfileResponse
+│       ├── RecruiterProfileResponse
+│       ├── JobSeekerProfileUpdateRequest
+│       ├── RecruiterProfileUpdateRequest
+│       └── SkillUpdateRequest
 │
 ├── entity/
 │   ├── Users
@@ -332,6 +532,7 @@ src/main/java/com/ankit/jobportal/
 │
 ├── services/
 │   ├── UsersService
+│   ├── FileStorageService
 │   ├── UsersTypeService
 │   ├── RecruiterProfileService
 │   ├── JobSeekerProfileService
@@ -411,6 +612,17 @@ Set `JWT_SECRET` as an environment variable.
 
 Use a securely generated Base64-encoded secret with sufficient key strength for HS256 signing.
 
+### 5. Configure File Storage
+
+The upload root directory is configured through `JOB_PORTAL_UPLOAD_DIR`:
+
+```properties
+app.file-storage.location=${JOB_PORTAL_UPLOAD_DIR:.}
+app.file-storage.job-seeker-directory=photos/candidate
+```
+
+Set `JOB_PORTAL_UPLOAD_DIR` to a writable directory on your machine or server. If it is not set, the configured default is the application working directory. Keep uploaded files outside source control; do not commit resumes, profile photos, or other user uploads.
+
 **Important security practices:**
 
 - Never hardcode the actual JWT secret in source code.
@@ -418,7 +630,7 @@ Use a securely generated Base64-encoded secret with sufficient key strength for 
 - Do not share access tokens or signing keys publicly.
 - If a signing secret is exposed, generate a new one.
 
-### 5. Run the Application
+### 6. Run the Application
 
 Using Maven Wrapper on Windows:
 
@@ -432,7 +644,7 @@ Alternatively, using installed Maven:
 mvn spring-boot:run
 ```
 
-### 6. Access the Application
+### 7. Access the Application
 
 Open:
 
@@ -518,8 +730,8 @@ Potential future improvements:
 - [ ] Recruiter view of applicant profiles and resumes.
 - [ ] Recruiter update and delete job postings.
 - [ ] Remove jobs from the saved-jobs list.
-- [ ] Update authenticated user profile through REST APIs.
-- [ ] Additional REST APIs for job search, applications, and saved jobs.
+- [ ] File retrieval/download REST APIs for resumes and profile photos.
+- [ ] Additional REST APIs for job posting, job search, applications, and saved jobs.
 - [ ] Improved validation and centralized exception handling.
 - [ ] Unit and integration testing.
 - [ ] Refresh token implementation.
