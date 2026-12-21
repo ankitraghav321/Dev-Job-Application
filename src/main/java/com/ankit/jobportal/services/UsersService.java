@@ -9,7 +9,7 @@ import com.ankit.jobportal.entity.Users;
 import com.ankit.jobportal.repository.JobSeekerProfileRepository;
 import com.ankit.jobportal.repository.RecruiterProfileRepository;
 import com.ankit.jobportal.repository.UsersRepository;
-import jakarta.transaction.Transactional;
+//import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -19,6 +19,22 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+
+import org.springframework.transaction.annotation.Transactional;
+
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import java.security.Security;
 import java.sql.SQLOutput;
@@ -34,13 +50,16 @@ public class UsersService {
     private final JobSeekerProfileRepository jobSeekerProfileRepository;
     private final RecruiterProfileRepository recruiterProfileRepository;
     private final PasswordEncoder passwordEncoder;
+    private final FileStorageService fileStorageService;
+    private static final Logger LOGGER = Logger.getLogger(UsersService.class.getName());
 
     @Autowired
-    public UsersService(UsersRepository usersRepository, JobSeekerProfileRepository jobSeekerProfileRepository, RecruiterProfileRepository recruiterProfileRepository, PasswordEncoder passwordEncoder) {
+    public UsersService(UsersRepository usersRepository, JobSeekerProfileRepository jobSeekerProfileRepository, RecruiterProfileRepository recruiterProfileRepository, PasswordEncoder passwordEncoder, FileStorageService fileStorageService) {
         this.usersRepository = usersRepository;
         this.jobSeekerProfileRepository = jobSeekerProfileRepository;
         this.recruiterProfileRepository = recruiterProfileRepository;
         this.passwordEncoder = passwordEncoder;
+        this.fileStorageService = fileStorageService;
     }
 
 
@@ -203,18 +222,38 @@ public class UsersService {
 //    }
 
 
+
+    /*
+     * Existing JSON API method.
+     * Keeps backward compatibility with your current API.
+     */
     @Transactional
     public JobSeekerProfileResponse updateJobSeekerProfile(
             JobSeekerProfileUpdateRequest request) {
 
-        // 1. Get the currently authenticated user
+        try {
+            return updateJobSeekerProfile(request, null, null);
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Unexpected file storage error", e);
+        }
+    }
+
+
+    /*
+     * New method for multipart requests.
+     * Handles profile details, skills, resume and profile photo.
+     */
+    @Transactional(rollbackFor = IOException.class)
+    public JobSeekerProfileResponse updateJobSeekerProfile(
+            JobSeekerProfileUpdateRequest request,
+            MultipartFile resume,
+            MultipartFile profilePhoto) throws IOException {
+
+        // 1. Get authenticated user
         Users user = getCurrentUser();
 
-        if (user == null) {
-            throw new UsernameNotFoundException("User not authenticated");
-        }
-
-        // 2. Verify that the user is a Job Seeker
+        // 2. Verify Job Seeker role
         int userTypeId = user.getUserTypeId().getUserTypeId();
 
         if (userTypeId != 2) {
@@ -222,16 +261,14 @@ public class UsersService {
                     "Only Job Seekers can update this profile");
         }
 
-        // 3. Find the Job Seeker profile using the authenticated user's ID
+        // 3. Find existing Job Seeker profile
         JobSeekerProfile profile =
                 jobSeekerProfileRepository.findById(user.getUserId())
                         .orElseThrow(() ->
                                 new UsernameNotFoundException(
                                         "Job Seeker profile not found"));
 
-
-
-        // 4. Update editable fields
+        // 4. Update profile fields
         profile.setFirstName(request.getFirstName());
         profile.setLastName(request.getLastName());
         profile.setCity(request.getCity());
@@ -240,16 +277,36 @@ public class UsersService {
         profile.setWorkAuthorization(request.getWorkAuthorization());
         profile.setEmploymentType(request.getEmploymentType());
 
-        // Replace the existing skills with the submitted skills
+        // 5. Upload new resume only if supplied
+        if (resume != null && !resume.isEmpty()) {
+
+            String resumeFileName = fileStorageService.storeResume(
+                    resume,
+                    user.getUserId()
+            );
+
+            profile.setResume(resumeFileName);
+        }
+
+        // 6. Upload new profile photo only if supplied
+        if (profilePhoto != null && !profilePhoto.isEmpty()) {
+
+            String photoFileName =
+                    fileStorageService.storeJobSeekerPhoto(
+                            profilePhoto,
+                            user.getUserId()
+                    );
+
+            profile.setProfilePhoto(photoFileName);
+        }
+
+        // 7. Update skills
         if (profile.getSkills() == null) {
             profile.setSkills(new ArrayList<>());
         } else {
-            // Remove existing skills.
-            // orphanRemoval = true will delete their database rows.
             profile.getSkills().clear();
         }
 
-        // Add the newly submitted skills
         if (request.getSkills() != null) {
 
             for (SkillUpdateRequest skillRequest : request.getSkills()) {
@@ -257,23 +314,23 @@ public class UsersService {
                 Skills skill = new Skills();
 
                 skill.setName(skillRequest.getName());
-                skill.setExperienceLevel(skillRequest.getExperienceLevel());
+                skill.setExperienceLevel(
+                        skillRequest.getExperienceLevel());
                 skill.setYearsOfExperience(
-                        skillRequest.getYearsOfExperience()
-                );
+                        skillRequest.getYearsOfExperience());
 
-                // Set the owning side of the relationship
                 skill.setJobSeekerProfil(profile);
 
                 profile.getSkills().add(skill);
             }
         }
 
-        // 5. Save the updated profile
+        // 8. Save updated profile
         jobSeekerProfileRepository.save(profile);
 
-        // 6. Return a safe response DTO
-        JobSeekerProfileResponse response = new JobSeekerProfileResponse();
+        // 9. Prepare response
+        JobSeekerProfileResponse response =
+                new JobSeekerProfileResponse();
 
         response.setFirstName(profile.getFirstName());
         response.setLastName(profile.getLastName());
@@ -282,6 +339,7 @@ public class UsersService {
         response.setCountry(profile.getCountry());
         response.setWorkAuthorization(profile.getWorkAuthorization());
         response.setEmploymentType(profile.getEmploymentType());
+
         response.setResume(profile.getResume());
         response.setProfilePhoto(profile.getProfilePhoto());
 
@@ -296,9 +354,9 @@ public class UsersService {
 
         response.setSkills(skillResponses);
 
-
         return response;
     }
+
 
     @Transactional
     public RecruiterProfileResponse updateRecruiterProfile(
@@ -350,5 +408,111 @@ public class UsersService {
         return response;
     }
 
+
+    @Transactional(rollbackFor = IOException.class)
+    public RecruiterProfileResponse updateRecruiterProfile(
+            RecruiterProfileUpdateRequest request,
+            MultipartFile profilePhoto) throws IOException {
+
+        // 1. Get authenticated user
+        Users user = getCurrentUser();
+
+        if (user == null) {
+            throw new UsernameNotFoundException("User not authenticated");
+        }
+
+        // 2. Verify Recruiter role
+        int userTypeId = user.getUserTypeId().getUserTypeId();
+
+        if (userTypeId != 1) {
+            throw new AccessDeniedException(
+                    "Only Recruiters can update this profile");
+        }
+
+        // 3. Find existing Recruiter profile
+        RecruiterProfile profile =
+                recruiterProfileRepository.findById(user.getUserId())
+                        .orElseThrow(() ->
+                                new UsernameNotFoundException(
+                                        "Recruiter profile not found"));
+
+        // 4. Update profile fields
+        profile.setFirstName(request.getFirstName());
+        profile.setLastName(request.getLastName());
+        profile.setCity(request.getCity());
+        profile.setState(request.getState());
+        profile.setCountry(request.getCountry());
+        profile.setCompany(request.getCompany());
+
+        // 5. Upload photo only if supplied
+        if (profilePhoto != null && !profilePhoto.isEmpty()) {
+
+            String photoFileName =
+                    fileStorageService.storeRecruiterPhoto(
+                            profilePhoto,
+                            user.getUserId()
+                    );
+
+            profile.setProfilePhoto(photoFileName);
+        }
+
+        // 6. Save profile
+        recruiterProfileRepository.save(profile);
+
+        // 7. Prepare response
+        RecruiterProfileResponse response =
+                new RecruiterProfileResponse();
+
+        response.setFirstName(profile.getFirstName());
+        response.setLastName(profile.getLastName());
+        response.setCity(profile.getCity());
+        response.setState(profile.getState());
+        response.setCountry(profile.getCountry());
+        response.setCompany(profile.getCompany());
+        response.setProfilePhoto(profile.getProfilePhoto());
+
+        return response;
+    }
+
+    private void registerFileCleanupOnRollback(
+            String fileName,
+            Integer userId) {
+
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            try {
+                fileStorageService.deleteJobSeekerFile(fileName, userId);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "Could not clean up uploaded file", e);
+            }
+
+            throw new IllegalStateException(
+                    "No active transaction synchronization found");
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCompletion(int status) {
+
+                        if (status == TransactionSynchronization.STATUS_ROLLED_BACK) {
+
+                            try {
+                                fileStorageService.deleteJobSeekerFile(
+                                        fileName, userId);
+
+                            } catch (IOException e) {
+                                LOGGER.log(
+                                        Level.SEVERE,
+                                        "Failed to delete uploaded file: " + fileName,
+                                        e
+                                );
+                            }
+                        }
+                    }
+                }
+        );
+    }
 
 }
